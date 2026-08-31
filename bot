@@ -138,21 +138,20 @@ async def process_order_desc(message: types.Message, state: FSMContext):
         order_text=user_text,
     )
 
-    admin_notification = (
-        "🚨 **ПОЛУЧЕНА НОВАЯ ЗАЯВКА!** 🚨\n\n"
-        f"👤 **Отправитель:** {user_info.full_name} (@{user_info.username})\n"
-        f"🆔 **ID пользователя:** `{user_info.id}`\n\n"
-        f"📝 **Описание задачи:**\n{user_text}\n\n"
-        f"💾 *Данные клиента успешно занесены в базу SQLite.*"
+        admin_notification = (
+        "🚨 ПОЛУЧЕНА НОВАЯ ЗАЯВКА! 🚨\n\n"
+        f"👤 Отправитель: {user_info.full_name} (@{user_info.username})\n"
+        f"🆔 ID пользователя: {user_info.id}\n\n"
+        f"📝 Описание задачи:\n{user_text}\n\n"
+        "💾 Данные клиента успешно занесены в базу SQLite."
     )
 
     try:
-        await bot.send_message(
-            chat_id=ADMIN_ID, text=admin_notification, parse_mode="Markdown"
-        )
-        await message.answer(
-            "✅ Ваша заявка успешно отправлена! Мы свяжемся с вами в ближайшее время."
-        )
+        # Убрали parse_mode="Markdown", теперь Telegram пропустит абсолютно любой текст!
+        await bot.send_message(chat_id=ADMIN_ID, text=admin_notification)
+        await message.answer("✅ Ваша заявка успешно отправлена! Мы свяжемся с вами в ближайшее время.")
+
+        
     except Exception as e:
         await message.answer(
             "❌ Произошла ошибка при отправке заявки. Попробуйте позже."
