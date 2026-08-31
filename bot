@@ -15,11 +15,8 @@ ADMIN_ID = 1680514262
 
 logging.basicConfig(level=logging.INFO)
 
-# 🌐 Настройка зеркала для обхода блокировок сети в РФ
-custom_session = AiohttpSession()
-custom_session.api_url = "https://telegram-proxy.org{token}/{method}"
-
-bot = Bot(token=BOT_TOKEN, session=custom_session)
+# 🌐 Настройка сессии без прокси (для серверов Render)
+bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 
 
@@ -84,7 +81,7 @@ async def show_services(callback: types.CallbackQuery):
     text = (
         "🛠 **Список наших услуг:**\n\n"
         "1. 🌐 Создание небольших сайтов и лендингов на чистом коде.\n"
-        "2. 📊 Автоматический парсинг и сбор любых данных in Excel.\n"
+        "2. 📊 Автоматический парсинг и сбор любых данных в Excel.\n"
         "3. 📈 Техническая настройка и доработка сайтов (исправление багов)."
     )
     builder = InlineKeyboardBuilder()
@@ -164,7 +161,7 @@ async def process_order_desc(message: types.Message, state: FSMContext):
 
 async def main():
     init_db()
-    print("Бот успешно запущен. Прокси подключен. База SQLite активна...")
+    print("Бот успешно запущен. База SQLite активна...")
     await dp.start_polling(bot)
 
 
