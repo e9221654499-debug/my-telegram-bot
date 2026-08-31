@@ -1,0 +1,172 @@
+import asyncio
+import logging
+import sqlite3
+from aiogram import Bot, Dispatcher, F, types
+from aiogram.client.session.aiohttp import AiohttpSession
+from aiogram.filters import CommandStart
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.utils.keyboard import InlineKeyboardBuilder
+
+# ================= НАСТРОЙКА БОТА =================
+BOT_TOKEN = "8898048360:AAHFPjYlcrJ7eHynoZZYgFKpx-MMM2kkISs"
+ADMIN_ID = 1680514262
+# ==================================================
+
+logging.basicConfig(level=logging.INFO)
+
+# 🌐 Настройка зеркала для обхода блокировок сети в РФ
+custom_session = AiohttpSession()
+custom_session.api_url = "https://telegram-proxy.org{token}/{method}"
+
+bot = Bot(token=BOT_TOKEN, session=custom_session)
+dp = Dispatcher()
+
+
+# --- РАБОТА С БАЗОЙ ДАННЫХ (SQLite) ---
+def init_db():
+    conn = sqlite3.connect("bot_database.db")
+    cursor = conn.cursor()
+    cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS clients (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER UNIQUE,
+            full_name TEXT,
+            username TEXT,
+            last_order TEXT
+        )
+    """
+    )
+    conn.commit()
+    conn.close()
+
+
+def save_client_to_db(user_id, full_name, username, order_text):
+    conn = sqlite3.connect("bot_database.db")
+    cursor = conn.cursor()
+    cursor.execute(
+        """
+        INSERT OR REPLACE INTO clients (user_id, full_name, username, last_order)
+        VALUES (?, ?, ?, ?)
+    """,
+        (user_id, full_name, username, order_text),
+    )
+    conn.commit()
+    conn.close()
+
+
+class OrderState(StatesGroup):
+    waiting_for_description = State()
+
+
+def get_main_keyboard():
+    builder = InlineKeyboardBuilder()
+    builder.button(text="💻 Наши услуги", callback_data="services")
+    builder.button(text="💰 Прайс-лист", callback_data="prices")
+    builder.button(text="✍️ Оставить заявку", callback_data="make_order")
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+@dp.message(CommandStart())
+async def cmd_start(message: types.Message):
+    await message.answer(
+        f"👋 Здравствуйте, {message.from_user.full_name}!\n\n"
+        "Я цифровой помощник. Здесь вы можете ознакомиться с нашими услугами, "
+        "узнать актуальный прайс-лист или оставить заявку тех. специалисту.",
+        reply_markup=get_main_keyboard(),
+    )
+
+
+@dp.callback_query(F.data == "services")
+async def show_services(callback: types.CallbackQuery):
+    text = (
+        "🛠 **Список наших услуг:**\n\n"
+        "1. 🌐 Создание небольших сайтов и лендингов на чистом коде.\n"
+        "2. 📊 Автоматический парсинг и сбор любых данных in Excel.\n"
+        "3. 📈 Техническая настройка и доработка сайтов (исправление багов)."
+    )
+    builder = InlineKeyboardBuilder()
+    builder.button(text="⬅️ Назад", callback_data="back_to_menu")
+    await callback.message.edit_text(
+        text, parse_mode="Markdown", reply_markup=builder.as_markup()
+    )
+
+
+@dp.callback_query(F.data == "prices")
+async def show_prices(callback: types.CallbackQuery):
+    text = (
+        "💰 **Наш прайс-лист:**\n\n"
+        "• Простая техническая работа — от 500 ₽\n"
+        "• Парсинг сайтов / Сбор баз данных — от 2 300 ₽\n"
+        "• Создание лендинга/сайта-визитки — от 2 500 ₽\n\n"
+        "🔥 Окончательная стоимость обсуждается индивидуально."
+    )
+    builder = InlineKeyboardBuilder()
+    builder.button(text="⬅️ Назад", callback_data="back_to_menu")
+    await callback.message.edit_text(
+        text, parse_mode="Markdown", reply_markup=builder.as_markup()
+    )
+
+
+@dp.callback_query(F.data == "back_to_menu")
+async def back_to_menu(callback: types.CallbackQuery):
+    await callback.message.edit_text(
+        "Выберите интересующий вас раздел:", reply_markup=get_main_keyboard()
+    )
+
+
+@dp.callback_query(F.data == "make_order")
+async def start_order(callback: types.CallbackQuery, state: FSMContext):
+    await callback.message.answer(
+        "✍️ Опишите вашу задачу в одном сообщении (что нужно сделать, сроки, контакты для связи):"
+    )
+    await state.set_state(OrderState.waiting_for_description)
+    await callback.answer()
+
+
+@dp.message(OrderState.waiting_for_description)
+async def process_order_desc(message: types.Message, state: FSMContext):
+    user_text = message.text
+    user_info = message.from_user
+
+    save_client_to_db(
+        user_id=user_info.id,
+        full_name=user_info.full_name,
+        username=user_info.username,
+        order_text=user_text,
+    )
+
+    admin_notification = (
+        "🚨 **ПОЛУЧЕНА НОВАЯ ЗАЯВКА!** 🚨\n\n"
+        f"👤 **Отправитель:** {user_info.full_name} (@{user_info.username})\n"
+        f"🆔 **ID пользователя:** `{user_info.id}`\n\n"
+        f"📝 **Описание задачи:**\n{user_text}\n\n"
+        f"💾 *Данные клиента успешно занесены в базу SQLite.*"
+    )
+
+    try:
+        await bot.send_message(
+            chat_id=ADMIN_ID, text=admin_notification, parse_mode="Markdown"
+        )
+        await message.answer(
+            "✅ Ваша заявка успешно отправлена! Мы свяжемся с вами в ближайшее время."
+        )
+    except Exception as e:
+        await message.answer(
+            "❌ Произошла ошибка при отправке заявки. Попробуйте позже."
+        )
+        print(f"Ошибка отправки админу: {e}")
+
+    await state.clear()
+
+
+async def main():
+    init_db()
+    print("Бот успешно запущен. Прокси подключен. База SQLite активна...")
+    await dp.start_polling(bot)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
